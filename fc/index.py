@@ -123,6 +123,35 @@ def count_invoices(client: OTSClient, cap: int = 2000) -> int:
     return total
 
 
+def state_table() -> str:
+    return os.environ.get("OTS_STATE_TABLE", "archive_state")
+
+
+def load_state(client: OTSClient) -> dict:
+    """读取 IMAP 增量游标；表不存在或读失败都退回全量扫描。"""
+    try:
+        _, row, _ = client.get_row(
+            state_table(), [("k", "imap")],
+            columns_to_get=["uidvalidity", "last_uid"])
+    except Exception as exc:
+        print("[warn] 读增量游标失败，本次全量扫描:", type(exc).__name__)
+        globals()["_state_error"] = f"{type(exc).__name__}: {exc}"[:200]
+        return {}
+    if row is None or not row.attribute_columns:
+        return {}
+    # attribute_columns 是 (name, value, timestamp) 三元组
+    return {c[0]: c[1] for c in row.attribute_columns}
+
+
+def save_state(client: OTSClient, uidvalidity: str, last_uid: int) -> None:
+    try:
+        client.put_row(
+            state_table(),
+            Row([("k", "imap")], [("uidvalidity", str(uidvalidity)), ("last_uid", int(last_uid))]))
+    except Exception as exc:
+        print("[warn] 写增量游标失败（下次会全量扫描）:", type(exc).__name__)
+
+
 def save_meta(client: OTSClient, meta: dict) -> None:
     table = os.environ.get("OTS_TABLE", "invoices")
     pk = [("invoice_no", meta["invoice_no"])]
@@ -214,7 +243,7 @@ def feishu_notify(items: list[dict], total: int) -> None:
 
 # ────────────────────────── 邮件 ──────────────────────────
 
-def fetch_attachments() -> list[dict]:
+def fetch_attachments(since_uid: int = 0, expect_uidvalidity: str = "") -> tuple[list[dict], str, int]:
     account = os.environ["EMAIL_ACCOUNT"]
     code = os.environ["EMAIL_AUTH_CODE"]
     host = os.environ.get("EMAIL_IMAP_HOST", "imap.qq.com")
@@ -223,13 +252,24 @@ def fetch_attachments() -> list[dict]:
     mail = imaplib.IMAP4_SSL(host, port, timeout=60, ssl_context=ssl.create_default_context())
     mail.login(account, code)
     mail.select("INBOX")
-    status, data = mail.search(None, f'(FROM "{SENDER}")')
+    uidvalidity = ""
+    status, data = mail.status("INBOX", "(UIDVALIDITY)")
+    if status == "OK" and data and data[0]:
+        m = re.search(rb"UIDVALIDITY\s+(\d+)", data[0])
+        if m:
+            uidvalidity = m.group(1).decode()
+    since = since_uid if (since_uid and (not expect_uidvalidity or expect_uidvalidity == uidvalidity)) else 0
+    status, data = mail.uid("SEARCH", None, f'(FROM "{SENDER}")')
     ids = data[0].split() if status == "OK" else []
-    print(f"[info] 12306 邮件 {len(ids)} 封")
+    # QQ 邮箱不一定支持 UID 区间条件，统一在本地按 UID 过滤
+    if since:
+        ids = [i for i in ids if int(i) > since]
+    max_uid = max((int(i) for i in ids), default=since)
+    print(f"[info] 12306 邮件 {len(ids)} 封（增量起点 UID {since}）")
 
     out: list[dict] = []
     for mid in ids:
-        status, data = mail.fetch(mid, "(RFC822)")
+        status, data = mail.uid("FETCH", mid, "(RFC822)")
         if status != "OK" or not data or not data[0]:
             continue
         msg = email.message_from_bytes(data[0][1])
@@ -250,7 +290,7 @@ def fetch_attachments() -> list[dict]:
                 out.append({"filename": fn, "data": payload, "ext": ext, "mail_date": mail_date})
     mail.logout()
     print(f"[info] 附件 {len(out)} 个")
-    return out
+    return out, uidvalidity, max_uid
 
 
 # ────────────────────────── 解析 ──────────────────────────
@@ -375,13 +415,21 @@ def handler(event, context):
     )
     ots = ots_client()
 
-    atts = fetch_attachments()
+    # FORCE_FULL_SCAN=1 可强制全量重扫（比如怀疑漏件时手工触发）
+    state = {} if os.environ.get("FORCE_FULL_SCAN") == "1" else load_state(ots)
+    atts, uidvalidity, max_uid = fetch_attachments(
+        since_uid=int(state.get("last_uid") or 0),
+        expect_uidvalidity=str(state.get("uidvalidity") or ""),
+    )
     new_items, skipped = [], 0
     seen: set[str] = set()
 
+    parse_failures = 0
     for att in atts:
         meta, payloads = split_attachment(att)
         if not payloads:
+            parse_failures += 1
+            print("[warn] 附件解析失败，保留游标重试:", att.get("filename"))
             continue
         invoice_no = meta.get("invoice_no") or "sha1:" + hashlib.sha1(att["data"]).hexdigest()[:16]
         meta["invoice_no"] = invoice_no
@@ -425,7 +473,12 @@ def handler(event, context):
             total = len(new_items)
         feishu_notify(new_items, total)
 
+    if uidvalidity and max_uid and not parse_failures:
+        save_state(ots, uidvalidity, max_uid)
+
     return {
+        "debug_state": {k: str(v) for k, v in state.items()},
+        "debug_error": globals().get("_state_error", ""),
         "attachments": len(atts),
         "uploaded": len(new_items),
         "skipped": skipped,

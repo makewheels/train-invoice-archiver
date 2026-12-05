@@ -81,17 +81,38 @@ def main() -> int:
                  "CosBucketRegion": REGION},
     }
 
-    params = dict(common, Description=DESCRIPTION)
-    update = tccli("scf", "UpdateFunction", "--region", REGION,
-                   "--cli-input-json", "file://" + _write_params(params))
-    if update.returncode != 0:
-        params_path = _write_params(dict(common, Description=DESCRIPTION), suffix="create")
+    before = _modtime()
+    exists = tccli("scf", "GetFunction", "--region", REGION,
+                   "--FunctionName", FUNCTION, "--Namespace", NAMESPACE).returncode == 0
+    if exists:
+        # 先更新配置（环境变量/超时/内存），再更新代码
+        cfg = {k: v for k, v in common.items() if k != "Code"}
+        r = tccli("scf", "UpdateFunctionConfiguration", "--region", REGION,
+                  "--cli-input-json", "file://" + _write_params(cfg, suffix="cfg"))
+        if r.returncode != 0:
+            print("更新配置失败:", (r.stdout or r.stderr)[:300])
+            return 1
+        r = tccli("scf", "UpdateFunctionCode", "--region", REGION,
+                  "--cli-input-json", "file://" + _write_params(
+                      {"FunctionName": FUNCTION, "Namespace": NAMESPACE,
+                       "ZipFile": b64(zip_path)},
+                      suffix="code"))
+        if r.returncode != 0:
+            print("更新代码失败:", (r.stdout or r.stderr)[:300])
+            return 1
+    else:
+        params = dict(common, Description=DESCRIPTION)
         create = tccli("scf", "CreateFunction", "--region", REGION,
-                       "--cli-input-json", "file://" + params_path)
+                       "--cli-input-json", "file://" + _write_params(params, suffix="create"))
         if create.returncode != 0:
-            print("部署失败:", create.stdout, create.stderr)
+            print("创建失败:", (create.stdout or create.stderr)[:300])
             return 1
 
+    # 校验代码真的换上了（SCF 偶发返回 0 但代码未生效）
+    import time as _time
+    _time.sleep(6)
+    if exists and _modtime() == before:
+        print("警告：代码可能未更新（ModTime 未变），建议复查 GetFunction")
     trigger = tccli("scf", "CreateTrigger", "--region", REGION,
                     "--FunctionName", FUNCTION, "--TriggerName", "daily", "--Type", "timer",
                     "--TriggerDesc", "0 0 20 * * * *", "--Enable", "OPEN", "--Namespace", NAMESPACE)
@@ -100,6 +121,20 @@ def main() -> int:
 
     print("deployed", FUNCTION, "->", "Tencent SCF", REGION)
     return 0
+
+
+def _modtime() -> str:
+    r = tccli("scf", "GetFunction", "--region", REGION,
+              "--FunctionName", FUNCTION, "--Namespace", NAMESPACE)
+    try:
+        return json.loads(r.stdout).get("ModTime", "")
+    except Exception:
+        return ""
+
+
+def b64(path: Path) -> str:
+    import base64
+    return base64.b64encode(path.read_bytes()).decode()
 
 
 def _write_params(params: dict, suffix: str = "update") -> str:

@@ -3,7 +3,7 @@
 12306 铁路电子发票自动归档（火车票，不是工单）。计算在**腾讯云云函数 SCF**（`ap-beijing`，Python 3.10），
 存储仍在**阿里云**（OSS 放文件、Tablestore 放元数据）。
 
-每天 20:00（北京时间，腾讯云 SCF 定时触发器）登录 QQ 邮箱，抓 `12306@rails.com.cn` 的发票邮件，
+每天 20:00（北京时间，腾讯云 SCF 定时触发器）登录 QQ 邮箱，按 IMAP UID 增量扫描（只取新邮件），抓 `12306@rails.com.cn` 的发票邮件，
 解析发票要素，按**发票号码**幂等归档：文件写 OSS，元数据写 Tablestore，
 有新发票时推送到飞书群。
 
@@ -133,3 +133,10 @@ python3 fc/index.py
 | OSS | `train-invoice-archive` / `invoices/*` | 同上 |
 
 代码和文档里凡是「项目名」都已更新；出现旧名的地方都是线上资源标识。
+
+## 增量与状态
+
+- 游标存 Tablestore `archive_state`（主键 `k=imap`，字段 `uidvalidity` / `last_uid`），只扫 UID 更大的邮件；
+- 解析失败不推进游标，下次自动重试；
+- 怀疑漏件时设 `FORCE_FULL_SCAN=1` 手工触发一次全量。
+- 云端实测：全量 ~33 秒，增量 ~0.9 秒。
