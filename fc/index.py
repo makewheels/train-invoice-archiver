@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ticket-archiver 云函数版（阿里云函数计算 FC 3.0）
+"""train-invoice-archiver 云函数版（阿里云函数计算 FC 3.0）
 
 流程：QQ 邮箱 IMAP → 找 12306 发票邮件 → 下载 .zip/.ofd/.pdf
      → 解析出发票号与全部要素（OFD 走 XBRL；纯 PDF 走文本抽取）

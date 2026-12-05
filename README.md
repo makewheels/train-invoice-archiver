@@ -1,6 +1,6 @@
-# ticket-archiver
+# train-invoice-archiver
 
-12306 铁路电子发票自动归档。计算在**腾讯云云函数 SCF**（`ap-beijing`，Python 3.10），
+12306 铁路电子发票自动归档（火车票，不是工单）。计算在**腾讯云云函数 SCF**（`ap-beijing`，Python 3.10），
 存储仍在**阿里云**（OSS 放文件、Tablestore 放元数据）。
 
 每天 20:00（北京时间）登录 QQ 邮箱，抓 `12306@rails.com.cn` 的发票邮件，
@@ -121,3 +121,17 @@ python3 fc/index.py
 - 邮箱授权码只存在于 Infisical 与函数环境变量，仓库中没有任何真实凭据；
 - 存储桶名只记录在私有 infra 资源清单，仓库与通知中均不出现；
 - 早期基于 `bdpan` 的本地 CLI 版本已被云函数版取代，见 Git 历史。
+
+## 命名说明
+
+项目原名 `ticket-archiver`（容易被误读成"工单"），已改名为 `train-invoice-archiver`。
+线上资源名暂保留旧值，避免迁移风险：
+
+| 资源 | 现名 | 备注 |
+|---|---|---|
+| 阿里云 FC 函数 | `ticket-archiver` | 换名要重建函数 + 改定时触发器，待迁移 |
+| RAM 用户 | `ticket-archiver-scf` | 阿里云不支持改名 |
+| Tablestore 表 | `ticket-archiver` / `invoices` | 表名不可改，除非迁数据 |
+| OSS 目录 | `invoices/` | 与项目名无关，保持 |
+
+代码和文档里凡是「项目名」都已更新；出现旧名的地方都是线上资源标识。

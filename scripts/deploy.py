@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""部署 ticket-archiver 到腾讯云云函数（SCF，ap-beijing）。
+"""部署 train-invoice-archiver 到腾讯云云函数（SCF，ap-beijing）。
 
 架构：计算在腾讯云 SCF，存储仍在阿里云（OSS 存文件、Tablestore 存元数据）。
 因此函数环境变量里带一组阿里云 RAM 用户（ticket-archiver-scf）的 AK。
