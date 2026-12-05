@@ -77,9 +77,9 @@ python3 scripts/deploy.py
 依赖：
 
 - `tccli` 已配置（`ap-beijing`）；
-- Infisical `tools/prod` → `/ticket-archiver`：`EMAIL_ACCOUNT`、`EMAIL_AUTH_CODE`、
+- Infisical `tools-secrets(prod)` → `/train-invoice-archiver`：`EMAIL_ACCOUNT`、`EMAIL_AUTH_CODE`、
   `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_CHAT_ID`，以及阿里云 RAM 用户
-  `ticket-archiver-scf` 的 `ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET`（OSS + Tablestore 最小权限）。
+  `train-invoice-archiver-scf` 的 `ALIBABA_CLOUD_ACCESS_KEY_ID/SECRET`（OSS + Tablestore 最小权限）。
 
 `scripts/deploy.py` 会构建纯 Python 代码包（约 2 MiB）、上传到 COS 中转，
 再创建/更新 SCF 函数与每日定时触发器（`0 0 20 * * * *`，北京时间）。
@@ -95,7 +95,7 @@ aiohttp 改可选、剔除 numpy。因此代码包与运行平台无关，本地
 
 仓库 Secrets：`EMAIL_ACCOUNT`、`EMAIL_AUTH_CODE`、`FEISHU_APP_ID`、
 `FEISHU_APP_SECRET`、`FEISHU_CHAT_ID`、`ALIBABA_CLOUD_ACCESS_KEY_ID`、
-`ALIBABA_CLOUD_ACCESS_KEY_SECRET`（阿里云 RAM 用户 `ticket-archiver-scf`）。
+`ALIBABA_CLOUD_ACCESS_KEY_SECRET`（阿里云 RAM 用户 `train-invoice-archiver-scf`）。
 
 归档执行只跑 GitHub Actions；腾讯云 SCF、CAM 部署身份与阿里云函数计算均已删除。
 
@@ -130,7 +130,7 @@ python3 fc/index.py
 | 资源 | 现名 | 备注 |
 |---|---|---|
 | 阿里云 FC 函数 | `ticket-archiver` | 换名要重建函数 + 改定时触发器，待迁移 |
-| RAM 用户 | `ticket-archiver-scf` | 阿里云不支持改名 |
+| RAM 用户 | `train-invoice-archiver-scf` | 阿里云不支持改名 |
 | Tablestore 表 | `ticket-archiver` / `invoices` | 表名不可改，除非迁数据 |
 | OSS 目录 | `invoices/` | 与项目名无关，保持 |
 

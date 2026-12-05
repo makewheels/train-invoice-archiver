@@ -2,11 +2,11 @@
 """部署 train-invoice-archiver 到腾讯云云函数（SCF，ap-beijing）。
 
 架构：计算在腾讯云 SCF，存储仍在阿里云（OSS 存文件、Tablestore 存元数据）。
-因此函数环境变量里带一组阿里云 RAM 用户（ticket-archiver-scf）的 AK。
+因此函数环境变量里带一组阿里云 RAM 用户（train-invoice-archiver-scf）的 AK。
 
 前置：
   - tccli 已配置（ap-beijing）
-  - Infisical tools/prod /ticket-archiver 含邮箱、飞书、阿里云 AK
+  - Infisical tools/prod /train-invoice-archiver 含邮箱、飞书、阿里云 AK
   - COS 桶 chat-develop-1253319037 用于代码包中转
 
 用法：python3 scripts/deploy.py
@@ -51,7 +51,7 @@ def tccli(*args: str) -> subprocess.CompletedProcess:
 def secrets() -> dict:
     out = subprocess.run(
         ["infisical", "secrets-manager", "secrets", "get",
-         "--projectId", INFISICAL_PROJECT, "--env", "prod", "--path", "/ticket-archiver",
+         "--projectId", INFISICAL_PROJECT, "--env", "prod", "--path", "/train-invoice-archiver",
          "--output", "json", "--domain=https://secrets.a4.fit"],
         capture_output=True, text=True,
     )
@@ -100,7 +100,7 @@ def main() -> int:
 
 
 def _write_params(params: dict, suffix: str = "update") -> str:
-    path = Path(f"/tmp/ticket-archiver-scf-{suffix}.json")
+    path = Path(f"/tmp/train-invoice-archiver-scf-{suffix}.json")
     path.write_text(json.dumps(params, ensure_ascii=False))
     os.chmod(path, 0o600)
     return str(path)
