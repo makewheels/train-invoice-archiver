@@ -27,10 +27,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_pkg import build  # noqa: E402
 
 REGION = "ap-beijing"
-FUNCTION = "ticket-archiver"
+FUNCTION = "train-invoice-archiver"
 NAMESPACE = "default"
-COS_BUCKET = "chat-develop-1253319037"
-COS_KEY = "ticket-archiver/code.zip"
+COS_BUCKET = "train-invoice-archiver-code-1253319037"
+COS_KEY = "train-invoice-archiver/code.zip"
 INFISICAL_PROJECT = "79c61872-d992-44c7-a5ae-d3e70e004e7f"
 SECRET_KEYS = [
     "EMAIL_ACCOUNT", "EMAIL_AUTH_CODE", "FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_CHAT_ID",
@@ -74,6 +74,9 @@ def main() -> int:
         "Handler": "index.handler", "Runtime": "Python3.10",
         "MemorySize": 512, "Timeout": 600,
         "Environment": env,
+        # 不创建 COS/CLS 日志：SCF 建函数默认会开通 CLS 并产生费用
+        "ClsLogsetId": "", "ClsTopicId": "",
+        "AutoCreateClsTopic": "FALSE",
         "Code": {"CosBucketName": COS_BUCKET, "CosObjectName": "/" + COS_KEY,
                  "CosBucketRegion": REGION},
     }
@@ -100,7 +103,8 @@ def main() -> int:
 
 
 def _write_params(params: dict, suffix: str = "update") -> str:
-    path = Path(f"/tmp/train-invoice-archiver-runtime-{suffix}.json")
+    import tempfile
+    path = Path(tempfile.mkdtemp()) / f"scf-{suffix}.json"
     path.write_text(json.dumps(params, ensure_ascii=False))
     os.chmod(path, 0o600)
     return str(path)

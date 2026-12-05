@@ -2,7 +2,7 @@
 """构建函数计算代码包（纯 Python，无平台相关二进制）。
 
 用法：python3 scripts/build_pkg.py
-产物：build/ticket-archiver.zip
+产物：build/train-invoice-archiver.zip
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 PKG = BUILD / "pkg"
-ZIP = BUILD / "ticket-archiver.zip"
+ZIP = BUILD / "train-invoice-archiver.zip"
 
 # aiohttp 只被异步客户端使用，同步调用下改为可选，省掉 10MB 依赖
 AIOHTTP_OPTIONAL = '''try:

@@ -1,9 +1,8 @@
 name: archive-invoices
 
 on:
-  schedule:
-    # 每天 12:00 UTC = 20:00 Asia/Shanghai
-    - cron: "0 12 * * *"
+  # 定时已迁到腾讯云 SCF（ap-beijing）train-invoice-archiver，每天 20:00
+  # 这里只保留手动兜底
   workflow_dispatch:
 
 concurrency:
