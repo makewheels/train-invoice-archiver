@@ -17,7 +17,7 @@ QQ 邮箱 IMAP
         └─ ZIP：内含同一张发票的 pdf + ofd，两个都取
    ↓ 发票号码（20 位）去重
 阿里云 OSS  invoices/<日期> <出发>-<到达> <车次>/<发票号>/<发票号>.pdf|.ofd
-Tablestore  ticket-archiver / invoices   ← 元数据，主键 invoice_no
+Tablestore  train-invoice / invoices     ← 元数据，主键 invoice_no
    ↓ 有新增
 飞书群「12306 发票归档」
 ```
@@ -110,8 +110,6 @@ python3 fc/index.py
 
 ## 运维
 
-- 日志：函数计算控制台 → `ticket-archiver` → 调用日志；
-- 手动触发：`aliyun fc invoke-function --function-name ticket-archiver --biz-body '{}'`；
 - 重建归档：删除对应 `invoices` 行后再次触发，会重新上传并重新入库；
 - 令牌轮换：QQ 授权码变更后更新 Infisical，再执行一次 `scripts/deploy.py`。
 
@@ -129,9 +127,9 @@ python3 fc/index.py
 
 | 资源 | 现名 | 备注 |
 |---|---|---|
-| 阿里云 FC 函数 | `ticket-archiver` | 换名要重建函数 + 改定时触发器，待迁移 |
-| RAM 用户 | `train-invoice-archiver-scf` | 阿里云不支持改名 |
-| Tablestore 表 | `ticket-archiver` / `invoices` | 表名不可改，除非迁数据 |
-| OSS 目录 | `invoices/` | 与项目名无关，保持 |
+| 阿里云 FC 函数 | 已删除 | 现在只跑 GitHub Actions |
+| RAM 用户 | `train-invoice-archiver-scf` | 已按新名重建，旧用户待删 |
+| Tablestore | 实例 `train-invoice` / 表 `invoices` | 表名与项目名无关，不用改 |
+| OSS | `train-invoice-archive` / `invoices/*` | 同上 |
 
 代码和文档里凡是「项目名」都已更新；出现旧名的地方都是线上资源标识。
