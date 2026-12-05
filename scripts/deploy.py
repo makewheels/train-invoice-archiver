@@ -2,7 +2,7 @@
 """部署 train-invoice-archiver 到腾讯云云函数（SCF，ap-beijing）。
 
 架构：计算在腾讯云 SCF，存储仍在阿里云（OSS 存文件、Tablestore 存元数据）。
-因此函数环境变量里带一组阿里云 RAM 用户（train-invoice-archiver-scf）的 AK。
+因此函数环境变量里带一组阿里云 RAM 用户（train-invoice-archiver-runtime）的 AK。
 
 前置：
   - tccli 已配置（ap-beijing）
@@ -100,7 +100,7 @@ def main() -> int:
 
 
 def _write_params(params: dict, suffix: str = "update") -> str:
-    path = Path(f"/tmp/train-invoice-archiver-scf-{suffix}.json")
+    path = Path(f"/tmp/train-invoice-archiver-runtime-{suffix}.json")
     path.write_text(json.dumps(params, ensure_ascii=False))
     os.chmod(path, 0o600)
     return str(path)
