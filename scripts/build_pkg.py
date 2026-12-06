@@ -11,13 +11,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
-PKG = BUILD / "pkg"
-ZIP = BUILD / "train-invoice-archiver.zip"
 
 # aiohttp 只被异步客户端使用，同步调用下改为可选，省掉 10MB 依赖
 AIOHTTP_OPTIONAL = '''try:
@@ -32,56 +31,58 @@ except ImportError:  # 同步客户端不需要 aiohttp
 '''
 
 
-def _find(pattern: str):
-    return list(PKG.rglob(pattern))
+def build(output_dir: Path = BUILD) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = output_dir / "train-invoice-archiver.zip"
+    with tempfile.TemporaryDirectory(prefix="train-invoice-build-") as directory:
+        _build_package(Path(directory), zip_path)
+    size = zip_path.stat().st_size / 1024 / 1024
+    print(f"built {zip_path} ({size:.1f} MiB)")
+    return zip_path
 
 
-def build() -> Path:
-    shutil.rmtree(BUILD, ignore_errors=True)
-    PKG.mkdir(parents=True)
-
+def _build_package(package: Path, zip_path: Path) -> None:
     subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-q", "--no-compile",
-         "--target", str(PKG), "-r", str(ROOT / "fc" / "requirements.txt")],
+        ["uv", "pip", "install", "-q", "--link-mode", "hardlink",
+         "--python", sys.executable, "--target", str(package),
+         "-r", str(ROOT / "fc" / "requirements.txt")],
         check=True,
     )
 
     # 1) 删掉所有平台相关二进制：改用纯 Python 回退
     for pattern in ("*.so", "*.pyd", "*.dylib", "*.dll"):
-        for path in _find(pattern):
+        for path in package.rglob(pattern):
             path.unlink()
 
     # 2) 去掉用不到的重依赖（numpy 仅搜索/向量场景使用）
     for rel in ("numpy", "tablestore/ots_sdk", "tablestore/native", "crc32c"):
-        shutil.rmtree(PKG / rel, ignore_errors=True)
-    for dist in PKG.glob("*.dist-info"):
+        shutil.rmtree(package / rel, ignore_errors=True)
+    for dist in package.glob("*.dist-info"):
         shutil.rmtree(dist, ignore_errors=True)
-    for cache in _find("__pycache__"):
+    for cache in list(package.rglob("__pycache__")):
         shutil.rmtree(cache, ignore_errors=True)
 
     # 3) 纯 Python CRC32C
-    shutil.copy(ROOT / "vendor" / "crc32c.py", PKG / "crc32c.py")
+    (package / "crc32c.py").unlink(missing_ok=True)
+    shutil.copy(ROOT / "vendor" / "crc32c.py", package / "crc32c.py")
 
     # 4) aiohttp 改为可选
-    conn = PKG / "tablestore" / "connection.py"
+    conn = package / "tablestore" / "connection.py"
     source = conn.read_text()
     patched, n = re.subn(r"import aiohttp\nfrom aiohttp import ClientTimeout\n",
                          AIOHTTP_OPTIONAL, source, count=1)
     if n != 1:
         raise SystemExit("tablestore/connection.py 结构与预期不符，patch 失败")
+    conn.unlink()  # 避免修改 uv 缓存中的硬链接源文件。
     conn.write_text(patched)
 
     # 5) 入口
-    shutil.copy(ROOT / "fc" / "index.py", PKG / "index.py")
+    shutil.copy(ROOT / "fc" / "index.py", package / "index.py")
 
-    with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(PKG.rglob("*")):
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(package.rglob("*")):
             if path.is_file():
-                zf.write(path, path.relative_to(PKG))
-
-    size = ZIP.stat().st_size / 1024 / 1024
-    print(f"built {ZIP} ({size:.1f} MiB)")
-    return ZIP
+                zf.write(path, path.relative_to(package))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,84 @@
+name: deploy-scf
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'fc/**'
+      - 'scripts/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: train-invoice-archiver-scf
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Install tccli
+        run: |
+          uv tool install --python "$(command -v python3)" tccli
+          uv tool dir --bin >> "$GITHUB_PATH"
+
+      - name: Configure Tencent Cloud credentials
+        env:
+          TENCENTCLOUD_SECRET_ID: ${{ secrets.TENCENTCLOUD_SECRET_ID }}
+          TENCENTCLOUD_SECRET_KEY: ${{ secrets.TENCENTCLOUD_SECRET_KEY }}
+        run: |
+          umask 077
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          keys = {"secretId": "TENCENTCLOUD_SECRET_ID", "secretKey": "TENCENTCLOUD_SECRET_KEY"}
+          missing = [key for key in keys.values() if not os.environ.get(key)]
+          if missing:
+              raise SystemExit("Missing GitHub Secrets: " + ", ".join(missing))
+
+          directory = Path.home() / ".tccli"
+          directory.mkdir(exist_ok=True)
+          credential = directory / "default.credential"
+          credential.write_text(json.dumps({field: os.environ[key] for field, key in keys.items()}))
+          credential.chmod(0o600)
+          PY
+
+      - name: Deploy to SCF
+        env:
+          EMAIL_ACCOUNT: ${{ secrets.EMAIL_ACCOUNT }}
+          EMAIL_AUTH_CODE: ${{ secrets.EMAIL_AUTH_CODE }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+        run: python3 scripts/deploy.py
+
+      - name: Read back SCF function
+        run: |
+          tccli scf GetFunction --region ap-beijing --Namespace default \
+            --FunctionName train-invoice-archiver --ShowCode FALSE \
+            --output json --filter '{Status: Status, Runtime: Runtime, ModTime: ModTime}'
+
+      - name: Remove Tencent Cloud credentials
+        if: always()
+        run: rm -f ~/.tccli/default.credential
